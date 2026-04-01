@@ -1,0 +1,852 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ばね・質量・ダンパ系 物理シミュレータ (修正版)</title>
+    <style>
+        :root {
+            --primary: #2563eb;
+            --primary-hover: #1d4ed8;
+            --bg-color: #f8fafc;
+            --panel-bg: #ffffff;
+            --border: #e2e8f0;
+            --text-main: #1e293b;
+            --text-sub: #64748b;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            display: flex;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        /* 左側：制御パネル */
+        #control-panel {
+            width: 320px;
+            background: var(--panel-bg);
+            border-right: 1px solid var(--border);
+            padding: 20px;
+            box-sizing: border-box;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            box-shadow: 2px 0 5px rgba(0,0,0,0.02);
+            z-index: 10;
+        }
+
+        .panel-header {
+            font-size: 1.1em;
+            font-weight: bold;
+            margin-bottom: 5px;
+            padding-bottom: 5px;
+            border-bottom: 2px solid var(--primary);
+            color: var(--primary);
+        }
+
+        .control-group {
+            background: var(--bg-color);
+            padding: 10px;
+            border-radius: 6px;
+            border: 1px solid var(--border);
+        }
+
+        .control-item {
+            margin-bottom: 10px;
+        }
+
+        .control-item:last-child {
+            margin-bottom: 0;
+        }
+
+        .label-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 4px;
+            font-size: 0.9em;
+            font-weight: 600;
+        }
+
+        .input-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        input[type="range"] {
+            flex: 1;
+            accent-color: var(--primary);
+        }
+
+        input[type="number"] {
+            width: 60px;
+            padding: 4px;
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            text-align: right;
+            font-family: monospace;
+        }
+
+        select {
+            width: 100%;
+            padding: 6px;
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            background-color: white;
+            font-size: 0.9em;
+        }
+
+        .btn-group {
+            display: flex;
+            gap: 10px;
+            margin-top: 10px;
+        }
+
+        button {
+            flex: 1;
+            padding: 10px;
+            border: none;
+            border-radius: 6px;
+            background: var(--primary);
+            color: white;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        button:hover {
+            background: var(--primary-hover);
+        }
+
+        button.reset {
+            background: #cbd5e1;
+            color: var(--text-main);
+        }
+
+        button.reset:hover {
+            background: #94a3b8;
+            color: white;
+        }
+        
+        button.playing {
+            background: #ef4444;
+        }
+        button.playing:hover {
+            background: #dc2626;
+        }
+
+        .equation-box {
+            background: #e0f2fe;
+            padding: 10px;
+            border-radius: 6px;
+            text-align: center;
+            font-family: 'Times New Roman', Times, serif;
+            font-style: italic;
+            font-size: 1.1em;
+            border: 1px solid #bae6fd;
+            margin-bottom: 10px;
+        }
+
+        /* 中央・右側：ビジュアライゼーション部 */
+        #visualization-area {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            padding: 20px;
+            gap: 20px;
+            box-sizing: border-box;
+            overflow: hidden;
+        }
+
+        .canvas-container {
+            flex: 1;
+            background: white;
+            border-radius: 8px;
+            border: 1px solid var(--border);
+            box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+            position: relative;
+            overflow: hidden;
+        }
+
+        canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        .canvas-title {
+            position: absolute;
+            top: 10px;
+            left: 15px;
+            font-weight: bold;
+            color: var(--text-sub);
+            z-index: 5;
+            background: rgba(255,255,255,0.8);
+            padding: 2px 8px;
+            border-radius: 4px;
+        }
+        
+        .info-text {
+            font-size: 0.8em;
+            color: #ef4444;
+            margin-top: 5px;
+        }
+
+    </style>
+</head>
+<body>
+
+    <div id="control-panel">
+        <div class="equation-box">
+            m x&#776; + c x&#775; + k x = f(t)
+        </div>
+
+        <div class="control-group">
+            <div class="panel-header">物理パラメータ</div>
+            
+            <div class="control-item">
+                <div class="label-row">
+                    <label title="質量 (kg)">質量 m</label>
+                </div>
+                <div class="input-row">
+                    <input type="range" id="param-m" min="0.1" max="10" step="0.1" value="2.0">
+                    <input type="number" id="val-m" value="2.0" step="0.1">
+                </div>
+            </div>
+
+            <div class="control-item">
+                <div class="label-row">
+                    <label title="減衰係数 (N·s/m)">減衰係数 c</label>
+                </div>
+                <div class="input-row">
+                    <input type="range" id="param-c" min="0" max="10" step="0.1" value="0.5">
+                    <input type="number" id="val-c" value="0.5" step="0.1">
+                </div>
+            </div>
+
+            <div class="control-item">
+                <div class="label-row">
+                    <label title="ばね定数 (N/m)">ばね定数 k</label>
+                </div>
+                <div class="input-row">
+                    <input type="range" id="param-k" min="0.5" max="50" step="0.5" value="10.0">
+                    <input type="number" id="val-k" value="10.0" step="0.5">
+                </div>
+            </div>
+        </div>
+
+        <div class="control-group">
+            <div class="panel-header">外力 f(t)</div>
+            <div class="control-item">
+                <select id="force-type">
+                    <option value="none">なし (0)</option>
+                    <option value="step">ステップ関数</option>
+                    <option value="dampedSine">減衰正弦波: f(t)=A･e&#x207B;&#x1445;&#x1D57;sin(bt)</option>
+                </select>
+            </div>
+            <div class="control-item" id="force-amp-container" style="display: none;">
+                <div class="label-row"><label>振幅 A</label></div>
+                <div class="input-row">
+                    <input type="range" id="param-f-amp" min="-20" max="20" step="1" value="10">
+                    <input type="number" id="val-f-amp" value="10" step="1">
+                </div>
+            </div>
+            <div class="control-item" id="force-a-container" style="display: none;">
+                <div class="label-row"><label>減衰率 a</label></div>
+                <div class="input-row">
+                    <input type="range" id="param-f-a" min="0" max="2" step="0.01" value="0.5">
+                    <input type="number" id="val-f-a" value="0.5" step="0.01">
+                </div>
+            </div>
+            <div class="control-item" id="force-b-container" style="display: none;">
+                <div class="label-row"><label>角周波数成分 b</label></div>
+                <div class="input-row">
+                    <input type="range" id="param-f-b" min="0" max="10" step="0.1" value="3.0">
+                    <input type="number" id="val-f-b" value="3.0" step="0.1">
+                </div>
+            </div>
+        </div>
+
+        <div class="control-group">
+            <div class="panel-header">初期条件・計算設定</div>
+            <div class="control-item">
+                <div class="label-row"><label>初期変位 x(0)</label></div>
+                <div class="input-row">
+                    <input type="range" id="param-x0" min="-5" max="5" step="0.1" value="3.0">
+                    <input type="number" id="val-x0" value="3.0" step="0.1">
+                </div>
+            </div>
+            <div class="control-item">
+                <div class="label-row"><label>初期速度 v(0)</label></div>
+                <div class="input-row">
+                    <input type="range" id="param-v0" min="-10" max="10" step="0.1" value="0.0">
+                    <input type="number" id="val-v0" value="0.0" step="0.1">
+                </div>
+            </div>
+            
+            <hr style="border: 0; border-top: 1px solid var(--border); margin: 15px 0;">
+            
+            <div class="control-item">
+                <div class="label-row">
+                    <label>計算ステップ幅 Δt</label>
+                </div>
+                <div class="input-row">
+                    <input type="range" id="param-dt" min="0.005" max="0.2" step="0.005" value="0.02">
+                    <input type="number" id="val-dt" value="0.02" step="0.005">
+                </div>
+                <div class="info-text">※オイラー法を使用。Δtを大きくすると数値不安定性（発散）が観察できます。</div>
+            </div>
+        </div>
+
+        <div class="btn-group">
+            <button id="btn-play">再生</button>
+            <button id="btn-reset" class="reset">リセット</button>
+        </div>
+    </div>
+
+    <div id="visualization-area">
+        <div class="canvas-container" id="anim-container">
+            <div class="canvas-title">物理モデル (アニメーション)</div>
+            <canvas id="anim-canvas"></canvas>
+        </div>
+        <div class="canvas-container" id="graph-container">
+            <div class="canvas-title">変位 x(t) 時系列グラフ</div>
+            <canvas id="graph-canvas"></canvas>
+        </div>
+    </div>
+
+<script>
+/**
+ * 物理シミュレータ エンジン及びUI制御ロジック
+ */
+
+// --- 状態管理 ---
+const state = {
+    m: 2.0,
+    c: 0.5,
+    k: 10.0,
+    x0: 3.0,
+    v0: 0.0,
+    fType: 'none', // 'none', 'step', 'dampedSine'
+    fAmp: 10.0,
+    fA: 0.5,  // 新しいパラメータ a
+    fB: 3.0,  // 新しいパラメータ b
+    dt: 0.02, // 物理演算のタイムステップ
+    
+    // シミュレーション変数
+    t: 0,
+    x: 3.0,
+    v: 0.0,
+    isRunning: false,
+    history: [], // {t, x, f} の配列 (グラフ描画用)
+    maxHistoryTime: 10 // グラフに表示する過去の時間幅(秒)
+};
+
+// --- DOM要素 ---
+const els = {
+    mRange: document.getElementById('param-m'),
+    mNum: document.getElementById('val-m'),
+    cRange: document.getElementById('param-c'),
+    cNum: document.getElementById('val-c'),
+    kRange: document.getElementById('param-k'),
+    kNum: document.getElementById('val-k'),
+    x0Range: document.getElementById('param-x0'),
+    x0Num: document.getElementById('val-x0'),
+    v0Range: document.getElementById('param-v0'),
+    v0Num: document.getElementById('val-v0'),
+    dtRange: document.getElementById('param-dt'),
+    dtNum: document.getElementById('val-dt'),
+    
+    fType: document.getElementById('force-type'),
+    fAmpContainer: document.getElementById('force-amp-container'),
+    fAmpRange: document.getElementById('param-f-amp'),
+    fAmpNum: document.getElementById('val-f-amp'),
+    // 新しいパラメータのUI要素
+    fAContainer: document.getElementById('force-a-container'),
+    fARange: document.getElementById('param-f-a'),
+    fANum: document.getElementById('val-f-a'),
+    fBContainer: document.getElementById('force-b-container'),
+    fBRange: document.getElementById('param-f-b'),
+    fBNum: document.getElementById('val-f-b'),
+
+    btnPlay: document.getElementById('btn-play'),
+    btnReset: document.getElementById('btn-reset'),
+
+    animCanvas: document.getElementById('anim-canvas'),
+    graphCanvas: document.getElementById('graph-canvas'),
+    animContainer: document.getElementById('anim-container'),
+    graphContainer: document.getElementById('graph-container')
+};
+
+let animCtx = els.animCanvas.getContext('2d');
+let graphCtx = els.graphCanvas.getContext('2d');
+
+let animWidth, animHeight, graphWidth, graphHeight;
+let animationFrameId = null;
+let lastTime = 0;
+let accumulator = 0; // 実時間と物理時間の調整用
+
+// --- UIのバインディング ---
+function bindInput(rangeEl, numEl, stateKey, onChangeCallback = null) {
+    const update = (val) => {
+        let numVal = parseFloat(val);
+        if (isNaN(numVal)) return;
+        rangeEl.value = numVal;
+        numEl.value = numVal;
+        state[stateKey] = numVal;
+        if (onChangeCallback) onChangeCallback();
+    };
+    rangeEl.addEventListener('input', (e) => update(e.target.value));
+    numEl.addEventListener('change', (e) => update(e.target.value));
+}
+
+bindInput(els.mRange, els.mNum, 'm');
+bindInput(els.cRange, els.cNum, 'c');
+bindInput(els.kRange, els.kNum, 'k');
+bindInput(els.dtRange, els.dtNum, 'dt');
+bindInput(els.x0Range, els.x0Num, 'x0', resetSimulation);
+bindInput(els.v0Range, els.v0Num, 'v0', resetSimulation);
+bindInput(els.fAmpRange, els.fAmpNum, 'fAmp');
+bindInput(els.fARange, els.fANum, 'fA');
+bindInput(els.fBRange, els.fBNum, 'fB');
+
+els.fType.addEventListener('change', (e) => {
+    state.fType = e.target.value;
+    const isNone = state.fType === 'none';
+    const isStep = state.fType === 'step';
+    const isDampedSine = state.fType === 'dampedSine';
+
+    els.fAmpContainer.style.display = isNone ? 'none' : 'block';
+    els.fAContainer.style.display = isDampedSine ? 'block' : 'none';
+    els.fBContainer.style.display = isDampedSine ? 'block' : 'none';
+});
+
+els.btnPlay.addEventListener('click', togglePlay);
+els.btnReset.addEventListener('click', resetSimulation);
+
+// --- キャンバスのリサイズ処理 ---
+function resizeCanvas() {
+    const dpr = window.devicePixelRatio || 1;
+    
+    // アニメーションキャンバス
+    const aRect = els.animContainer.getBoundingClientRect();
+    els.animCanvas.width = aRect.width * dpr;
+    els.animCanvas.height = aRect.height * dpr;
+    animCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    animWidth = aRect.width;
+    animHeight = aRect.height;
+
+    // グラフキャンバス
+    const gRect = els.graphContainer.getBoundingClientRect();
+    els.graphCanvas.width = gRect.width * dpr;
+    els.graphCanvas.height = gRect.height * dpr;
+    graphCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    graphWidth = gRect.width;
+    graphHeight = gRect.height;
+
+    draw(); // リサイズ時に即座に再描画
+}
+
+window.addEventListener('resize', resizeCanvas);
+
+// --- 物理演算 ---
+function getForce(t) {
+    if (state.fType === 'step') return t >= 0 ? state.fAmp : 0;
+    if (state.fType === 'dampedSine') {
+        // f(t) = A * e^(-at) * sin(bt)
+        return state.fAmp * Math.exp(-state.fA * t) * Math.sin(state.fB * t);
+    }
+    return 0;
+}
+
+// 数値積分 (オイラー法 - 不安定性をあえて見せるため)
+function stepPhysics() {
+    // 質量が0以下の場合は計算しない（発散防止のセーフティガード）
+    const m = Math.max(state.m, 0.01); 
+    
+    const currentF = getForce(state.t);
+    
+    // 運動方程式: m*a + c*v + k*x = f  =>  a = (f - c*v - k*x) / m
+    const a = (currentF - state.c * state.v - state.k * state.x) / m;
+    
+    // オイラー法による更新
+    state.v += a * state.dt;
+    state.x += state.v * state.dt;
+    state.t += state.dt;
+
+    // 履歴の保存
+    state.history.push({ t: state.t, x: state.x, f: currentF });
+    
+    // 古い履歴の削除（メモリリーク防止）
+    while (state.history.length > 0 && state.history[0].t < state.t - state.maxHistoryTime) {
+        state.history.shift();
+    }
+}
+
+// --- 描画ロジック ---
+
+// ばねの描画
+function drawSpring(ctx, startX, startY, endX, endY, numCoils, radius) {
+    const dx = endX - startX;
+    const dy = endY - startY;
+    const dist = Math.sqrt(dx*dx + dy*dy);
+    const angle = Math.atan2(dy, dx);
+    
+    ctx.save();
+    ctx.translate(startX, startY);
+    ctx.rotate(angle);
+    
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    const segmentWidth = dist / (numCoils + 1);
+    
+    ctx.lineTo(segmentWidth * 0.5, 0); // 最初の直線
+    
+    for (let i = 0; i < numCoils; i++) {
+        const xCenter = segmentWidth * (i + 1);
+        ctx.lineTo(xCenter - segmentWidth * 0.25, -radius);
+        ctx.lineTo(xCenter + segmentWidth * 0.25, radius);
+    }
+    
+    ctx.lineTo(dist - segmentWidth * 0.5, 0);
+    ctx.lineTo(dist, 0); // 最後の直線
+    
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#64748b';
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.restore();
+}
+
+// ダッシュポット(ダンパ)の描画 (修正版：棒を長く、液体表現を追加)
+function drawDashpot(ctx, startX, startY, endX, endY, width) {
+    const dx = endX - startX;
+    const dy = endY - startY;
+    const dist = Math.sqrt(dx*dx + dy*dy); // 壁から重り接続点までの距離 (可変)
+    const angle = Math.atan2(dy, dx);
+    
+    ctx.save();
+    ctx.translate(startX, startY);
+    ctx.rotate(angle);
+
+    // --- 設定値 (アニメーションエリアのスケール感に合わせて調整) ---
+    // シリンダーの設計（壁固定）
+    const cylGapFromWall = 10;    // 壁からシリンダー底までの隙間
+    const cylLength = 320;         // シリンダーの長さ (可動範囲全体をカバーするよう長く)
+    const cylOuterWidth = width;   // シリンダーの外幅
+    const cylInnerWidth = width * 0.8; // シリンダーの内幅（ピストンが入るスペース）
+
+    // ピストンの設計（重り固定）
+    // 重りがどの位置にあってもシリンダー内に留まるよう、ロッド長を固定で長く設定
+    const rodLength = 300;          // ピストンロッドの固定長 (長く修正)
+    const pistonHeadThick = 6;      // ピストンヘッドの厚み
+
+    // --- 計算 ---
+    // シリンダーの位置（壁固定）
+    const cylBottomX = cylGapFromWall;
+    const cylTopX = cylGapFromWall + cylLength;
+
+    // ピストンの位置（重り固定、ロッド長固定）
+    // 重り(dist)から壁方向へロッドを伸ばす．
+    const rodStartX = dist;
+    const rodEndX = dist - rodLength;
+    const pistonHeadX = rodEndX; // ピストンヘッドの位置
+
+    // --- 描画 ---
+
+    // 1. シリンダー内の「液体」（粘性抵抗）の塗りつぶし (修正点)
+    if (state.c > 0) {
+        // 減衰係数 c に応じて、色の濃さ（アルファ）と色相（黄色〜オレンジ）を変える
+        const maxC = els.cRange.max; // 10
+        const ratio = state.c / maxC; // 0.0 〜 1.0
+
+        // 色の計算: 黄色 (255, 215, 0) から 琥珀色/オレンジ (255, 140, 0) へマップ
+        const r = 255;
+        const g = Math.round(215 + (140 - 215) * ratio);
+        const b = 0;
+        // アルファの計算: c=0.1でも視覚的に分かるよう下限を設け、0.3〜1.0 にマップ
+        const alpha = 0.3 + ratio * 0.7; 
+        const liquidColor = `rgba(${r}, ${g}, ${b}, ${alpha})`;
+
+        ctx.beginPath();
+        // シリンダー底から内部全体を閉じたパスにする
+        ctx.moveTo(cylBottomX, -cylInnerWidth);
+        ctx.lineTo(cylTopX, -cylInnerWidth);
+        ctx.lineTo(cylTopX, cylInnerWidth);
+        ctx.lineTo(cylBottomX, cylInnerWidth);
+        ctx.closePath();
+
+        ctx.fillStyle = liquidColor;
+        ctx.fill();
+    }
+
+    // 2. シリンダー外殻 (壁側、コの字型)
+    ctx.beginPath();
+    // 壁からシリンダー底への接続棒
+    ctx.moveTo(0, 0);
+    ctx.lineTo(cylBottomX, 0);
+    
+    // コの字
+    ctx.moveTo(cylTopX, -cylOuterWidth); // 上端開口部
+    ctx.lineTo(cylBottomX, -cylOuterWidth); // 上辺
+    ctx.lineTo(cylBottomX, cylOuterWidth);  // 底辺
+    ctx.lineTo(cylTopX, cylOuterWidth);   // 下辺
+
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#475569'; // グレー
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    // 3. ピストンロッドとヘッド (重り側、T字型)
+    ctx.beginPath();
+    // ロッド (質量側からピストンヘッドへ)
+    ctx.moveTo(rodStartX, 0);
+    ctx.lineTo(rodEndX, 0);
+    
+    // ピストンヘッド (液体内に描画)
+    ctx.moveTo(pistonHeadX, -cylInnerWidth);
+    ctx.lineTo(pistonHeadX, cylInnerWidth);
+
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#94a3b8'; // 明るいグレー
+    ctx.stroke();
+
+    ctx.restore();
+}
+
+// アニメーションキャンバスの描画
+function drawAnimation() {
+    animCtx.clearRect(0, 0, animWidth, animHeight);
+
+    // 描画のスケールと原点設定
+    const scale = 20; // 1m = 20px
+    const originX = animWidth / 2; // 自然長の中心位置
+    const originY = animHeight / 2;
+    const wallX = 50;
+
+    // 発散時の視覚的クリッピング（画面外に飛んでいくのを防ぐため描画上制限）
+    const visualX = Math.max(-originX/scale, Math.min(state.x, (animWidth-originX)/scale));
+    
+    const massX = originX + visualX * scale;
+    const massY = originY;
+    const massSize = 40 + Math.min(state.m, 10) * 3; // 質量によって少しサイズを変える
+
+    // 壁の描画
+    animCtx.fillStyle = '#94a3b8';
+    animCtx.fillRect(wallX - 20, originY - 100, 20, 200);
+    
+    // 地面の線 (オプション)
+    animCtx.beginPath();
+    animCtx.moveTo(wallX - 20, originY + massSize/2 + 5);
+    animCtx.lineTo(animWidth, originY + massSize/2 + 5);
+    animCtx.strokeStyle = '#e2e8f0';
+    animCtx.lineWidth = 2;
+    animCtx.stroke();
+
+    // ばねの描画 (上部)
+    drawSpring(animCtx, wallX, originY - 20, massX - massSize/2, originY - 20, 10, 10);
+    
+    // ダンパの描画 (下部)
+    // 重りへの接続点
+    const massConnectX = massX - massSize/2;
+    // ダッシュポットの描画関数を呼び出す。液体表現と棒の長さ修正が適用されている。
+    drawDashpot(animCtx, wallX, originY + 20, massConnectX, originY + 20, 10);
+
+    // 重りの描画
+    animCtx.fillStyle = Math.abs(state.x) > 15 ? '#ef4444' : '#2563eb'; // 異常値で赤く
+    animCtx.shadowColor = 'rgba(0,0,0,0.2)';
+    animCtx.shadowBlur = 5;
+    animCtx.shadowOffsetY = 3;
+    animCtx.fillRect(massX - massSize/2, massY - massSize/2, massSize, massSize);
+    animCtx.shadowColor = 'transparent'; // リセット
+
+    // 外力 f(t) の矢印描画
+    const currentF = getForce(state.t);
+    if (Math.abs(currentF) > 0.1) {
+        animCtx.beginPath();
+        const arrowStart = massX + massSize/2;
+        const arrowLen = currentF * 2; // 描画スケール
+        const arrowEnd = arrowStart + arrowLen;
+        
+        animCtx.moveTo(arrowStart, originY);
+        animCtx.lineTo(arrowEnd, originY);
+        
+        // 矢尻
+        const sign = Math.sign(currentF);
+        animCtx.lineTo(arrowEnd - sign * 8, originY - 6);
+        animCtx.moveTo(arrowEnd, originY);
+        animCtx.lineTo(arrowEnd - sign * 8, originY + 6);
+        
+        animCtx.strokeStyle = '#ea580c'; // オレンジ
+        animCtx.lineWidth = 3;
+        animCtx.stroke();
+    }
+
+    // 情報テキスト
+    animCtx.fillStyle = '#334155';
+    animCtx.font = '14px monospace';
+    animCtx.fillText(`t = ${state.t.toFixed(2)} s`, animWidth - 100, 30);
+    animCtx.fillText(`x = ${state.x.toFixed(2)} m`, animWidth - 100, 50);
+}
+
+// グラフキャンバスの描画
+function drawGraph() {
+    graphCtx.clearRect(0, 0, graphWidth, graphHeight);
+
+    const padding = { top: 30, right: 20, bottom: 30, left: 50 };
+    const innerWidth = graphWidth - padding.left - padding.right;
+    const innerHeight = graphHeight - padding.top - padding.bottom;
+    
+    // 軸の描画
+    graphCtx.strokeStyle = '#cbd5e1';
+    graphCtx.lineWidth = 1;
+    graphCtx.beginPath();
+    
+    // Y=0 の線
+    const y0 = padding.top + innerHeight / 2;
+    graphCtx.moveTo(padding.left, y0);
+    graphCtx.lineTo(graphWidth - padding.right, y0);
+    
+    // X, Y軸の枠
+    graphCtx.rect(padding.left, padding.top, innerWidth, innerHeight);
+    graphCtx.stroke();
+
+    if (state.history.length < 2) return;
+
+    // スケール計算
+    const tMin = state.t > state.maxHistoryTime ? state.t - state.maxHistoryTime : 0;
+    const tMax = Math.max(state.maxHistoryTime, state.t);
+    
+    // Y軸のスケールを動的に調整（ただし最小スケールは保持）
+    let maxAbsX = 5;
+    for (let i = 0; i < state.history.length; i++) {
+        if (Math.abs(state.history[i].x) > maxAbsX) {
+            maxAbsX = Math.abs(state.history[i].x);
+        }
+    }
+    // 発散時にグラフが潰れないよう上限を設ける
+    maxAbsX = Math.min(maxAbsX, 100); 
+
+    const mapX = (t) => padding.left + ((t - tMin) / state.maxHistoryTime) * innerWidth;
+    const mapY = (x) => y0 - (x / maxAbsX) * (innerHeight / 2);
+
+    // 変位 x(t) の描画
+    graphCtx.beginPath();
+    graphCtx.moveTo(mapX(state.history[0].t), mapY(state.history[0].x));
+    for (let i = 1; i < state.history.length; i++) {
+        graphCtx.lineTo(mapX(state.history[i].t), mapY(state.history[i].x));
+    }
+    graphCtx.strokeStyle = '#2563eb';
+    graphCtx.lineWidth = 2;
+    graphCtx.stroke();
+
+    // 外力 f(t) の描画 (スケールダウンして背景に表示)
+    if (state.fType !== 'none') {
+        const fScale = maxAbsX / 20; // グラフ上で適当な高さに収める
+        graphCtx.beginPath();
+        graphCtx.moveTo(mapX(state.history[0].t), mapY(state.history[0].f * fScale));
+        for (let i = 1; i < state.history.length; i++) {
+            graphCtx.lineTo(mapX(state.history[i].t), mapY(state.history[i].f * fScale));
+        }
+        graphCtx.strokeStyle = 'rgba(234, 88, 12, 0.4)'; // 半透明オレンジ
+        graphCtx.lineWidth = 1.5;
+        graphCtx.stroke();
+    }
+
+    // 軸ラベル
+    graphCtx.fillStyle = '#64748b';
+    graphCtx.font = '12px sans-serif';
+    graphCtx.textAlign = 'right';
+    graphCtx.textBaseline = 'middle';
+    graphCtx.fillText(maxAbsX.toFixed(1), padding.left - 5, padding.top);
+    graphCtx.fillText('0', padding.left - 5, y0);
+    graphCtx.fillText((-maxAbsX).toFixed(1), padding.left - 5, padding.top + innerHeight);
+    
+    graphCtx.textAlign = 'center';
+    graphCtx.textBaseline = 'top';
+    graphCtx.fillText(tMin.toFixed(1) + 's', padding.left, padding.top + innerHeight + 5);
+    graphCtx.fillText(tMax.toFixed(1) + 's', padding.left + innerWidth, padding.top + innerHeight + 5);
+}
+
+function draw() {
+    drawAnimation();
+    drawGraph();
+}
+
+// --- メインループ ---
+function loop(timestamp) {
+    if (!lastTime) lastTime = timestamp;
+    const deltaTime = (timestamp - lastTime) / 1000; // 秒単位の実経過時間
+    lastTime = timestamp;
+
+    if (state.isRunning) {
+        // 実経過時間分、物理シミュレーションを回す
+        // ブラウザのフレーム落ちに対応するためアキュムレータを使用
+        accumulator += deltaTime;
+        
+        // 異常に時間が経過した場合（タブ切り替え等）の制限
+        if (accumulator > 0.1) accumulator = 0.1;
+
+        while (accumulator >= state.dt) {
+            stepPhysics();
+            accumulator -= state.dt;
+        }
+    }
+
+    draw();
+
+    if (state.isRunning || !state.isRunning) { // 常に描画ループは回す（ドラッグUI等拡張のため）
+        animationFrameId = requestAnimationFrame(loop);
+    }
+}
+
+// --- コントロール制御 ---
+function togglePlay() {
+    state.isRunning = !state.isRunning;
+    if (state.isRunning) {
+        els.btnPlay.textContent = "一時停止";
+        els.btnPlay.classList.add('playing');
+        lastTime = performance.now();
+    } else {
+        els.btnPlay.textContent = "再生";
+        els.btnPlay.classList.remove('playing');
+    }
+}
+
+function resetSimulation() {
+    state.t = 0;
+    state.x = state.x0;
+    state.v = state.v0;
+    state.history = [{ t: 0, x: state.x, f: getForce(0) }];
+    accumulator = 0;
+    
+    if (state.isRunning) {
+        togglePlay(); // リセット時は停止する
+    }
+    
+    draw();
+}
+
+// --- 初期化 ---
+function init() {
+    resizeCanvas();
+    resetSimulation();
+    requestAnimationFrame(loop);
+}
+
+// アプリケーション起動
+init();
+
+</script>
+</body>
+</html>
